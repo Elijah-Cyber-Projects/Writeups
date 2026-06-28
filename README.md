@@ -112,7 +112,7 @@ Import-Module Microsoft.Graph.Groups
 # Adjust $domain to match your .onmicrosoft.com domain
 
 $domain = "yourdomain.onmicrosoft.com"
-$tempPassword = "TempPass2026!"
+$tempPassword = "<YourTempPassword>"
 
 $users = @(
     # IT Department
@@ -260,15 +260,16 @@ Detects a successful Entra ID login following multiple failed attempts on the sa
 let FailedLogins = SigninLogs
 | where TimeGenerated > ago(1h)
 | where ResultType != 0
-| project FailTime = TimeGenerated, UserPrincipalName, IPAddress;
+| summarize FirstFail = min(TimeGenerated), FailCount = count() by UserPrincipalName, IPAddress;
 let SuccessLogins = SigninLogs
 | where TimeGenerated > ago(1h)
 | where ResultType == 0
-| project SuccessTime = TimeGenerated, UserPrincipalName, IPAddress;
+| project SuccessTime = TimeGenerated, UserPrincipalName, SuccessIP = IPAddress;
 FailedLogins
 | join kind=inner SuccessLogins on UserPrincipalName
-| where SuccessTime > FailTime
-| project UserPrincipalName, IPAddress, FailTime, SuccessTime
+| where SuccessTime > FirstFail
+| summarize arg_min(SuccessTime, *) by UserPrincipalName
+| project UserPrincipalName, AttackerIP = IPAddress, FailCount, FirstFail, SuccessTime
 ```
 </details>
 
@@ -284,7 +285,7 @@ Triggered automatically when a Sentinel Analytics rule creates a High severity i
 2. **Disable account** — Updates the affected Entra ID user, setting Account Enabled to false
 3. **Document response** — Adds a comment to the Sentinel incident confirming automated remediation
 
-This eliminates the gap between detection and response — the compromised account is disabled in seconds without waiting for manual triage.
+This eliminates the gap between detection and response. In testing, Sentinel triggered the incident within ~2 minutes of the successful sign-in; the Logic App disabled the account within 30 seconds of incident creation — no manual triage required.
 
 <details>
 <summary>📸 Playbook Screenshots</summary>
@@ -297,6 +298,17 @@ This eliminates the gap between detection and response — the compromised accou
   <img src="https://github.com/user-attachments/assets/410ccf6f-a757-4330-9540-99af2fe94380" width="45%"/>
 </p>
 </details>
+
+---
+
+## MITRE ATT&CK Mapping
+
+| Phase | Attack | Tactic | Technique | ID |
+|---|---|---|---|---|
+| Initial Access | Phishing email with malicious link | Initial Access | Phishing: Spearphishing Link | T1566.002 |
+| Credential Access | GoPhish fake M365 login page captures credentials | Credential Access | Input Capture: Web Portal Capture | T1056.003 |
+| Defense Evasion / Persistence | Attacker signs in using phished credentials | Defense Evasion | Valid Accounts: Cloud Accounts | T1078.004 |
+| Discovery | Multiple failed sign-in attempts before success | Credential Access | Brute Force: Password Spraying | T1110.003 |
 
 ---
 

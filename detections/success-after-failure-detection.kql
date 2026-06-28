@@ -1,0 +1,18 @@
+// Rule: Successful Login After Multiple Failures (Phishing-SuccessAfterFail-Detection)
+// Detects a successful Entra ID login following failed attempts on the same account.
+// Primary indicator that an attacker is using phished credentials.
+// Fix: summarize on failed side before join to prevent cross-product duplicate alerts.
+
+let FailedLogins = SigninLogs
+| where TimeGenerated > ago(1h)
+| where ResultType != 0
+| summarize FirstFail = min(TimeGenerated), FailCount = count() by UserPrincipalName, IPAddress;
+let SuccessLogins = SigninLogs
+| where TimeGenerated > ago(1h)
+| where ResultType == 0
+| project SuccessTime = TimeGenerated, UserPrincipalName, SuccessIP = IPAddress;
+FailedLogins
+| join kind=inner SuccessLogins on UserPrincipalName
+| where SuccessTime > FirstFail
+| summarize arg_min(SuccessTime, *) by UserPrincipalName
+| project UserPrincipalName, AttackerIP = IPAddress, FailCount, FirstFail, SuccessTime

@@ -1,0 +1,12 @@
+# Editor / OS
+.vscode/
+Thumbs.db
+Desktop.ini
+
+# GoPhish local config (contains credentials)
+config.json
+
+# Environment / secrets
+.env
+*.key
+*.pem
